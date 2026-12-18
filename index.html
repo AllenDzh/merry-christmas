@@ -708,14 +708,76 @@
     'use strict';
 
     // =========================================================================
-    // 1. URL Personalization (?to=...&from=...&msg=...)
+    // 1. Opaque Token Personalization (?c=...) + Private Creator Hash (#xmas-studio)
     // =========================================================================
+    const DEFAULT_MSG = '愿这漫天星火，照亮你岁岁年年的欢喜与浪漫';
+    const TOKEN_SALT = 'Xmas2026#StarlightRose$9f';
+
+    function tokenChecksum(bytes) {
+      let h1 = 0x5a;
+      let h2 = 0xa7;
+      for (let i = 0; i < bytes.length; i++) {
+        h1 = (h1 * 31 + bytes[i] + 17) & 0xff;
+        h2 = (h2 * 131 + bytes[i] + i * 7) & 0xff;
+      }
+      return [h1, h2];
+    }
+
+    function encodeCardToken(data) {
+      const payload = {};
+      if (data.to) payload.t = data.to;
+      if (data.from) payload.f = data.from;
+      if (data.msg && data.msg !== DEFAULT_MSG) payload.m = data.msg;
+      if (!Object.keys(payload).length) return '';
+
+      const raw = new TextEncoder().encode(JSON.stringify(payload));
+      const [c1, c2] = tokenChecksum(raw);
+      const buf = new Uint8Array(raw.length + 2);
+      buf[0] = c1;
+      buf[1] = c2;
+      buf.set(raw, 2);
+
+      let bin = '';
+      for (let i = 0; i < buf.length; i++) {
+        const mask = TOKEN_SALT.charCodeAt(i % TOKEN_SALT.length) ^ ((i * 37 + 19) & 0xff);
+        bin += String.fromCharCode(buf[i] ^ mask);
+      }
+      return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+
+    function decodeCardToken(token) {
+      if (!token) return null;
+      try {
+        let b64 = token.replace(/-/g, '+').replace(/_/g, '/');
+        while (b64.length % 4) b64 += '=';
+        const bin = atob(b64);
+        if (bin.length < 4) return null;
+        const buf = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) {
+          const mask = TOKEN_SALT.charCodeAt(i % TOKEN_SALT.length) ^ ((i * 37 + 19) & 0xff);
+          buf[i] = bin.charCodeAt(i) ^ mask;
+        }
+        const raw = buf.slice(2);
+        const [c1, c2] = tokenChecksum(raw);
+        if (buf[0] !== c1 || buf[1] !== c2) return null;
+        const obj = JSON.parse(new TextDecoder().decode(raw));
+        return {
+          to: typeof obj.t === 'string' ? obj.t.trim() : '',
+          from: typeof obj.f === 'string' ? obj.f.trim() : '',
+          msg: typeof obj.m === 'string' && obj.m.trim() ? obj.m.trim() : DEFAULT_MSG
+        };
+      } catch (_) {
+        return null;
+      }
+    }
+
     const params = new URLSearchParams(window.location.search);
-    const isEditMode = params.get('edit') === '1';
-    const config = {
-      to: (params.get('to') || '').trim(),
-      from: (params.get('from') || '').trim(),
-      msg: (params.get('msg') || '愿这漫天星火，照亮你岁岁年年的欢喜与浪漫').trim()
+    const isEditMode = window.location.hash === '#xmas-studio';
+    const decoded = decodeCardToken(params.get('c') || '');
+    const config = decoded || {
+      to: '',
+      from: '',
+      msg: DEFAULT_MSG
     };
 
     const $ = (id) => document.getElementById(id);
@@ -2388,14 +2450,13 @@
     function buildShareUrl() {
       const url = new URL(window.location.href);
       url.search = '';
-      const tVal = inputTo.value.trim();
-      const mVal = inputMsg.value.trim();
-      const fVal = inputFrom.value.trim();
-      if (tVal) url.searchParams.set('to', tVal);
-      if (mVal && mVal !== '愿这漫天星火，照亮你岁岁年年的欢喜与浪漫') {
-        url.searchParams.set('msg', mVal);
-      }
-      if (fVal) url.searchParams.set('from', fVal);
+      url.hash = '';
+      const token = encodeCardToken({
+        to: inputTo.value.trim(),
+        from: inputFrom.value.trim(),
+        msg: inputMsg.value.trim() || DEFAULT_MSG
+      });
+      if (token) url.searchParams.set('c', token);
       return url.toString();
     }
 
@@ -2434,11 +2495,11 @@
 
     $('btn-apply-preview').addEventListener('click', () => {
       config.to = inputTo.value.trim();
-      config.msg = inputMsg.value.trim() || '愿这漫天星火，照亮你岁岁年年的欢喜与浪漫';
+      config.msg = inputMsg.value.trim() || DEFAULT_MSG;
       config.from = inputFrom.value.trim();
       applyPersonalization();
       const previewUrl = new URL(buildShareUrl());
-      if (isEditMode) previewUrl.searchParams.set('edit', '1');
+      if (isEditMode) previewUrl.hash = '#xmas-studio';
       try {
         window.history.replaceState({}, '', previewUrl.toString());
       } catch (_) {}
