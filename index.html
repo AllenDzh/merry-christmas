@@ -643,7 +643,7 @@
         <line x1="17" y1="9" x2="23" y2="15"></line>
       </svg>
     </button>
-    <button class="icon-btn" id="btn-share-top" type="button" title="定制给好友" aria-label="定制给好友">
+    <button class="icon-btn" id="btn-share-top" type="button" title="定制给好友" aria-label="定制给好友" style="display:none">
       <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         <path d="M12 20h9"></path>
         <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
@@ -671,7 +671,7 @@
     <div class="dock-divider"></div>
     <button class="dock-btn" id="btn-heart-fw" type="button">✦ 爱心烟花</button>
     <button class="dock-btn" id="btn-replay" type="button">重播</button>
-    <button class="dock-btn" id="btn-share" type="button">定制链接</button>
+    <button class="dock-btn" id="btn-share" type="button" style="display:none">定制链接</button>
   </div>
 
   <!-- Share / Personalize Modal -->
@@ -711,6 +711,7 @@
     // 1. URL Personalization (?to=...&from=...&msg=...)
     // =========================================================================
     const params = new URLSearchParams(window.location.search);
+    const isEditMode = params.get('edit') === '1';
     const config = {
       to: (params.get('to') || '').trim(),
       from: (params.get('from') || '').trim(),
@@ -2421,6 +2422,12 @@
       if (e.target === shareModal) closeShareModal();
     });
 
+    if (isEditMode) {
+      $('btn-share-top').style.display = 'inline-flex';
+      $('btn-share').style.display = 'inline-block';
+      openShareModal();
+    }
+
     [inputTo, inputMsg, inputFrom].forEach((el) => {
       el.addEventListener('input', updateSharePreview);
     });
@@ -2430,9 +2437,10 @@
       config.msg = inputMsg.value.trim() || '愿这漫天星火，照亮你岁岁年年的欢喜与浪漫';
       config.from = inputFrom.value.trim();
       applyPersonalization();
-      const newUrl = buildShareUrl();
+      const previewUrl = new URL(buildShareUrl());
+      if (isEditMode) previewUrl.searchParams.set('edit', '1');
       try {
-        window.history.replaceState({}, '', newUrl);
+        window.history.replaceState({}, '', previewUrl.toString());
       } catch (_) {}
       closeShareModal();
       showToast('已更新专属文案');
